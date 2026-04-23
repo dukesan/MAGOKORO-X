@@ -1,0 +1,1858 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>MAGOKORO-X — 軌道シミュレーター</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;500&family=Space+Mono:wght@400;700&display=swap');
+  :root{
+    --amber:      #ffb300;
+    --amber-hi:   #ffd060;
+    --amber-mid:  rgba(255,179,0,.75);
+    --amber-lo:   rgba(255,179,0,.45);
+    --amber-dim:  rgba(255,179,0,.25);
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{width:100%;height:100%;background:#000;overflow:hidden;font-family:'Noto Sans JP',sans-serif}
+  #c{display:block;width:100%;height:100%}
+  #ui{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;display:none}
+
+  /* テキスト全体をアンバーに */
+  #sat-id .label{font-family:'Space Mono',monospace;font-size:9px;letter-spacing:.2em;color:var(--amber-lo);text-transform:uppercase}
+  #sat-id .phase{font-size:22px;font-weight:300;color:var(--amber-hi);margin-top:6px;letter-spacing:.02em;line-height:1.1}
+  #sat-id .desc{font-size:11px;color:var(--amber-mid);margin-top:8px;max-width:280px;line-height:1.8;font-weight:300}
+  #telemetry{position:absolute;top:28px;right:32px;text-align:right}
+  .trow{margin-bottom:10px}
+  .trow .lbl{font-family:'Space Mono',monospace;font-size:8px;letter-spacing:.15em;color:var(--amber-lo);text-transform:uppercase}
+  .trow .val{font-family:'Space Mono',monospace;font-size:13px;color:var(--amber-hi);margin-top:2px}
+  #t-date{white-space:pre;line-height:1.7;font-size:11px}
+  #timeline-wrap{position:absolute;bottom:100px;left:50%;transform:translateX(-50%);width:calc(100% - 80px);max-width:640px;pointer-events:all}
+  #track{width:100%;height:3px;background:rgba(255,255,255,.15);position:relative;cursor:pointer;border-radius:2px}
+  #track-fill{height:100%;background:rgba(255,179,0,.6);border-radius:2px}
+  /* 大きい縦長つまみ: 幅14px 高さ28px、ドラッグしやすい */
+  #thumb{width:14px;height:28px;border-radius:3px;background:#1a1a2e;border:2px solid #ffb300;position:absolute;top:50%;transform:translate(-50%,-50%);box-shadow:0 0 10px rgba(255,179,0,.9);pointer-events:none;cursor:grab}
+  /* トラック全体をポインタイベント対象にしてつかみ損ねを防ぐ — フェーズボタンより低いz-index */
+  #track-hit{position:absolute;top:-14px;left:0;width:100%;height:31px;cursor:pointer;z-index:0}
+  #phase-btns{display:flex;gap:6px;margin-top:14px;position:relative;z-index:1}
+  .pbtn{flex:1;font-size:8.5px;color:var(--amber-lo);background:rgba(255,179,0,.04);border:.5px solid rgba(255,179,0,.18);border-radius:2px;padding:6px 4px;cursor:pointer;text-align:center;line-height:1.5;transition:all .2s;font-family:'Space Mono',monospace;letter-spacing:.05em;pointer-events:all}
+  .pbtn:hover{background:rgba(255,179,0,.12);color:var(--amber)}
+  .pbtn.on{background:rgba(255,179,0,.2);color:var(--amber-hi);border-color:var(--amber-mid)}
+
+  /* 再生ボタン: 画面中央下部 */
+  #play-wrap{position:absolute;bottom:28px;left:50%;transform:translateX(-50%);pointer-events:all;display:flex;align-items:center;gap:16px}
+  #playbtn{width:42px;height:42px;border-radius:50%;background:rgba(255,179,0,.15);border:1px solid rgba(255,179,0,.5);color:var(--amber-hi);cursor:pointer;font-size:15px;display:flex;align-items:center;justify-content:center;transition:all .2s;flex-shrink:0}
+  #playbtn:hover{background:rgba(255,179,0,.3)}
+  #speed-lbl{font-family:'Space Mono',monospace;font-size:9px;color:var(--amber-lo);letter-spacing:.12em;order:3}
+  #speed-val{font-family:'Space Mono',monospace;font-size:12px;color:var(--amber-hi);min-width:40px;text-align:center;order:2}
+  /* スピードスライダー: 横方向・長方形つまみ・枠付き */
+  #speed-range{width:160px;cursor:pointer;order:1;
+    -webkit-appearance:none;appearance:none;height:4px;
+    background:rgba(160,190,255,.45);border-radius:2px;outline:none;}
+  #speed-range::-webkit-slider-thumb{-webkit-appearance:none;
+    width:10px;height:22px;border-radius:2px;
+    background:#1a1a2e;border:2px solid #ffb300;cursor:pointer;
+    box-shadow:0 0 8px rgba(255,179,0,.7);}
+  #speed-range::-moz-range-thumb{width:10px;height:22px;border-radius:2px;
+    background:#1a1a2e;border:2px solid #ffb300;cursor:pointer;
+    box-shadow:0 0 8px rgba(255,179,0,.7);}
+
+  /* 右端ディマーレバー */
+  #dimmer-wrap{
+    position:fixed;right:10px;top:50%;transform:translateY(-50%);
+    display:flex;flex-direction:column;align-items:center;gap:8px;
+    pointer-events:all;z-index:50;
+  }
+  #dimmer-lbl{font-family:'Space Mono',monospace;font-size:7px;letter-spacing:.12em;
+    color:var(--amber-lo);text-transform:uppercase;writing-mode:vertical-rl;
+    transform:rotate(180deg);}
+  #dimmer-range{
+    -webkit-appearance:slider-vertical;appearance:slider-vertical;
+    writing-mode:vertical-lr;direction:rtl;
+    width:22px;height:120px;cursor:pointer;outline:none;
+    background:rgba(255,179,0,.25);border-radius:2px;
+  }
+  #dimmer-range::-webkit-slider-thumb{-webkit-appearance:none;
+    width:20px;height:8px;border-radius:2px;background:#1a1a2e;
+    border:2px solid #ffb300;cursor:pointer;box-shadow:0 0 6px rgba(255,179,0,.9);}
+  #dimmer-range::-moz-range-thumb{width:20px;height:8px;border-radius:2px;
+    background:#1a1a2e;border:2px solid #ffb300;cursor:pointer;
+    box-shadow:0 0 6px rgba(255,179,0,.9);}
+
+  /* 縦スライダー: 長方形つまみ */
+  .cslider input[type=range]{writing-mode:vertical-lr;direction:rtl;width:22px;height:80px;
+    cursor:pointer;-webkit-appearance:slider-vertical;appearance:slider-vertical;outline:none;}
+  .cslider input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;
+    width:18px;height:10px;border-radius:2px;background:#fff;cursor:pointer;
+    box-shadow:0 0 5px rgba(120,170,255,.6);}
+  .cslider input[type=range]::-moz-range-thumb{width:18px;height:10px;border-radius:2px;
+    background:#fff;cursor:pointer;border:none;box-shadow:0 0 5px rgba(120,170,255,.6);}
+
+  /* Color Control + View Mode 左パネル */
+  #color-panel{position:absolute;left:12px;top:50%;transform:translateY(-50%);pointer-events:all}
+  #color-box{border:.5px solid rgba(255,179,0,.3);border-radius:6px;padding:10px 12px 8px;background:rgba(20,10,0,.5)}
+  #color-box-title{font-family:'Space Mono',monospace;font-size:7px;letter-spacing:.18em;color:var(--amber-lo);text-transform:uppercase;margin-bottom:8px;text-align:center}
+  #color-sliders{display:flex;flex-direction:row;align-items:flex-end;gap:12px}
+  .cslider{display:flex;flex-direction:column;align-items:center;gap:6px}
+  .cslider .clbl{font-family:'Space Mono',monospace;font-size:7px;letter-spacing:.12em;color:var(--amber-lo);text-transform:uppercase;text-align:center}
+  .cslider input[type=range]{writing-mode:vertical-lr;direction:rtl;width:22px;height:80px;cursor:pointer;-webkit-appearance:slider-vertical;appearance:slider-vertical;background:rgba(255,179,0,.2);outline:none}
+  .cslider input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:8px;border-radius:2px;background:#1a1a2e;border:2px solid #ffb300;cursor:pointer;box-shadow:0 0 5px rgba(255,179,0,.8)}
+  .cslider input[type=range]::-moz-range-thumb{width:20px;height:8px;border-radius:2px;background:#1a1a2e;border:2px solid #ffb300;cursor:pointer;box-shadow:0 0 5px rgba(255,179,0,.8)}
+  .cslider .cval{font-family:'Space Mono',monospace;font-size:8px;color:var(--amber-mid)}
+  .cpanel-sep{width:1px;height:80px;background:rgba(255,179,0,.2);margin:0 2px;align-self:flex-end;margin-bottom:14px}
+  #color-reset{font-family:'Space Mono',monospace;font-size:8px;color:var(--amber-lo);background:rgba(255,179,0,.05);border:.5px solid rgba(255,179,0,.25);border-radius:2px;padding:4px 10px;cursor:pointer;letter-spacing:.08em;transition:all .2s;width:100%;margin-top:6px}
+  #color-reset:hover{background:rgba(255,179,0,.18);color:var(--amber-hi)}
+  /* View Mode 枠 */
+  #view-box{border:.5px solid rgba(255,179,0,.3);border-radius:6px;padding:8px 10px;background:rgba(20,10,0,.5);margin-top:8px}
+  #view-box-title{font-family:'Space Mono',monospace;font-size:7px;letter-spacing:.18em;color:var(--amber-lo);text-transform:uppercase;margin-bottom:7px;text-align:center}
+  #view-btns{display:flex;flex-direction:column;gap:4px}
+  .vbtn{font-family:'Space Mono',monospace;font-size:9px;color:var(--amber-lo);background:rgba(255,179,0,.05);border:.5px solid rgba(255,179,0,.18);border-radius:3px;padding:5px 10px;cursor:pointer;letter-spacing:.04em;transition:all .2s;pointer-events:all;width:100%;text-align:left}
+  .vbtn:hover{background:rgba(255,179,0,.15);color:var(--amber-hi)}
+  .vbtn.on{background:rgba(255,179,0,.22);color:var(--amber-hi);border-color:var(--amber-mid)}
+  #memorial{position:absolute;bottom:28px;right:32px;text-align:right;pointer-events:none}
+  #memorial .m1{font-size:9px;color:var(--amber-mid);letter-spacing:.12em;font-family:'Space Mono',monospace}
+  #memorial .m2{font-size:9px;color:var(--amber-lo);margin-top:3px;font-weight:300}
+  #dl-panel{
+    position:fixed;bottom:20px;left:20px;width:420px;max-width:calc(100vw - 40px);
+    background:#000;border:1.5px solid #b8860b;border-radius:6px;
+    z-index:300;display:none;
+    box-shadow:0 0 24px rgba(184,134,11,.25);
+  }
+  #dl-panel-header{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:8px 10px 8px 14px;border-bottom:1px solid #5a4000;
+  }
+  #dl-panel-title{
+    font-family:'Space Mono',monospace;font-size:10px;letter-spacing:.15em;
+    color:#ffb300;text-transform:uppercase;
+  }
+  #dl-panel-close{
+    background:none;border:1.5px solid #b8860b;border-radius:4px;
+    color:#ffb300;font-family:'Space Mono',monospace;font-size:16px;font-weight:700;
+    cursor:pointer;padding:2px 10px;line-height:1.4;transition:background .15s;
+  }
+  #dl-panel-close:hover{background:rgba(255,179,0,.15);}
+  #dl-log{
+    max-height:180px;overflow-y:auto;
+    padding:10px 14px;
+    font-family:'Space Mono',monospace;font-size:9px;line-height:1.9;
+    color:#ffb300;word-break:break-all;
+  }
+  #dl-log::-webkit-scrollbar{width:4px;}
+  #dl-log::-webkit-scrollbar-track{background:#111;}
+  #dl-log::-webkit-scrollbar-thumb{background:#5a4000;border-radius:2px;}
+  #endroll-wrap{position:fixed;top:0;left:0;width:100%;height:100%;z-index:200;background:#000;display:none;overflow:hidden;pointer-events:all}
+  #endroll-inner{position:absolute;width:100%;text-align:center;bottom:-100px}
+  .er-line{font-family:'Space Mono',monospace;color:rgba(200,220,255,.9);line-height:2.2;white-space:nowrap}
+  .er-title{font-size:22px;letter-spacing:.15em;color:#fff;margin-bottom:8px}
+  .er-main{font-size:14px;letter-spacing:.1em}
+  .er-sub{font-size:11px;color:rgba(160,200,255,.65);letter-spacing:.12em}
+  .er-blank{height:32px}
+  #endroll-skip{position:absolute;bottom:24px;right:32px;font-family:'Space Mono',monospace;font-size:9px;color:rgba(160,200,255,.4);background:none;border:.5px solid rgba(160,200,255,.2);border-radius:2px;padding:4px 12px;cursor:pointer;letter-spacing:.1em}
+  #countdown-wrap{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;pointer-events:all;display:none;z-index:10}
+  #countdown-site{font-family:'Space Mono',monospace;font-size:9px;letter-spacing:.25em;color:var(--amber-lo);margin-bottom:12px}
+  #countdown-timer{font-family:'Space Mono',monospace;font-size:52px;font-weight:700;color:#fff;letter-spacing:.05em;text-shadow:0 0 40px rgba(120,170,255,.8)}
+  #countdown-status{font-family:'Space Mono',monospace;font-size:11px;letter-spacing:.2em;color:var(--amber-mid);margin-top:10px}
+
+  /* ---- POV CITY LABELS ---- */
+  #city-layer{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;display:none}
+  .city-label{position:absolute;transform:translate(-50%,-50%);pointer-events:none;text-align:center}
+  .city-label .cname{font-family:'Space Mono',monospace;font-size:16px;color:rgba(255,220,100,.92);letter-spacing:.04em;white-space:nowrap;text-shadow:0 0 6px rgba(0,0,0,.95),0 0 12px rgba(0,0,0,.7)}
+  #pov-hud{position:absolute;top:14px;left:50%;transform:translateX(-50%);font-family:'Space Mono',monospace;font-size:9px;letter-spacing:.18em;color:var(--amber-lo);text-transform:uppercase;pointer-events:none;display:none}
+
+  /* ---- LOADING SCREEN ---- */
+  #loading{position:absolute;top:0;left:0;width:100%;height:100%;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:100}
+  #loading .logo{font-family:'Space Mono',monospace;font-size:13px;letter-spacing:.35em;color:rgba(140,180,255,.6);text-transform:uppercase;margin-bottom:36px}
+  #loading .spinner{font-family:'Space Mono',monospace;font-size:32px;color:rgba(120,170,255,.9);margin-bottom:28px;width:1em;text-align:center}
+  #loading .label{font-family:'Space Mono',monospace;font-size:10px;letter-spacing:.15em;color:rgba(140,180,255,.5);margin-bottom:6px;text-transform:uppercase}
+  #loading .detail{font-family:'Space Mono',monospace;font-size:9px;color:rgba(100,140,200,.4);letter-spacing:.06em;max-width:380px;text-align:center;word-break:break-all;min-height:1.4em}
+  #loading .bar-wrap{width:280px;height:1px;background:rgba(255,255,255,.08);margin:20px 0 0}
+  #loading .bar{height:100%;background:rgba(120,170,255,.7);width:0%;transition:width .35s}
+  /* 言語切替ボタン */
+  #lang-btn{
+    position:fixed;top:14px;right:14px;z-index:200;
+    font-family:'Space Mono',monospace;font-size:10px;font-weight:700;
+    color:#ffb300;background:rgba(20,10,0,.75);
+    border:1.5px solid rgba(255,179,0,.6);border-radius:4px;
+    padding:5px 12px;cursor:pointer;letter-spacing:.1em;
+    pointer-events:all;transition:background .2s;
+  }
+  #lang-btn:hover{background:rgba(255,179,0,.18);}
+
+  /* =============================================
+     DRAGGABLE PANELS
+     ============================================= */
+  .draggable { position:absolute; cursor:default; user-select:none; }
+  .draggable.drag-active {
+    outline:1.5px dashed rgba(255,179,0,.7);
+    border-radius:6px;
+    box-shadow:0 0 18px rgba(255,179,0,.3);
+  }
+  .drag-handle {
+    position:absolute;top:-14px;left:50%;transform:translateX(-50%);
+    font-family:'Space Mono',monospace;font-size:8px;
+    color:rgba(255,179,0,.8);letter-spacing:.08em;
+    background:rgba(0,0,0,.7);padding:2px 8px;border-radius:3px;
+    pointer-events:none;opacity:0;transition:opacity .2s;white-space:nowrap;
+  }
+  .drag-active .drag-handle { opacity:1; }
+     ============================================= */
+  @media (max-width: 768px) {
+    /* sat-id: 左上テレメトリ幅を制限 */
+    #sat-id { top:12px; left:10px; }
+    #sat-id .phase { font-size:16px; }
+    #sat-id .desc  { display:none; }   /* 説明文は省略 */
+
+    /* テレメトリ右上: コンパクト */
+    #telemetry { top:12px; right:10px; }
+    .trow { margin-bottom:5px; }
+    .trow .lbl { font-size:7px; }
+    .trow .val { font-size:11px; }
+
+    /* タイムライン: 下部余白を減らす */
+    #timeline-wrap { bottom:90px; width:calc(100% - 24px); }
+    .pbtn { font-size:7.5px; padding:4px 2px; }
+
+    /* 再生ボタンエリア */
+    #play-wrap { bottom:18px; gap:10px; }
+    #playbtn   { width:48px; height:48px; font-size:18px; }
+    #speed-range { width:120px; }
+
+    /* カラーパネル: 左端・コンパクト、デフォルト折りたたみ */
+    #color-panel { left:4px; top:auto; bottom:90px; transform:none; }
+    #color-box   { padding:6px 6px 5px; }
+    #color-box-title { font-size:6px; }
+    #color-sliders   { gap:6px; }
+    .cslider input[type=range] { height:60px; width:18px; }
+    .cslider .clbl  { font-size:6px; }
+    .cslider .cval  { font-size:7px; }
+    .cpanel-sep     { height:60px; }
+    #color-reset    { font-size:7px; padding:3px 6px; }
+    #view-box-title { font-size:6px; }
+    .vbtn { font-size:8px; padding:6px 8px; }  /* タップしやすく */
+
+    /* ディマー: 右端は維持 */
+    #dimmer-wrap { right:4px; }
+
+    /* メモリアル: 小さく */
+    #memorial .m1, #memorial .m2 { font-size:7px; }
+
+    /* カウントダウン: 小さく */
+    #countdown-timer { font-size:36px; }
+  }
+
+  /* 縦スライダーをAndroid Chromeでも動かす
+     (transform:rotate使用、全ブラウザ対応) */
+  .cslider-v {
+    display:flex; flex-direction:column; align-items:center; gap:6px;
+  }
+  .cslider-v .vrange-wrap {
+    position:relative; width:22px; height:80px; overflow:hidden;
+  }
+  @media (max-width: 768px) {
+    .cslider input[type=range] { width:16px; height:60px; }
+    .vbtn { min-height:36px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="city-layer"></div>
+<div id="pov-hud">SATELLITE POV · MAGOKORO-X · 衛星進行方向</div>
+<button id="lang-btn" onclick="toggleLang()">EN</button>
+
+<!-- UI (hidden until textures ready) -->
+<div id="ui">
+  <div id="sat-id" class="draggable" data-panel="sat-id">
+    <div class="drag-handle">⠿ 長押しで移動</div>
+    <div class="label">MAGOKORO-X · NORAD 60464 · Space NTK</div>
+    <div class="phase" id="phase-name">—</div>
+    <div class="desc"  id="phase-desc"></div>
+  </div>
+  <div id="telemetry" class="draggable" data-panel="telemetry">
+    <div class="drag-handle">⠿ 長押しで移動</div>
+    <div class="trow"><div class="lbl">DATE/TIME/SECOND</div><div class="val" id="t-date">—</div></div>
+    <div class="trow"><div class="lbl">Altitude</div>  <div class="val" id="t-alt">—</div></div>
+    <div class="trow"><div class="lbl">Velocity</div>  <div class="val" id="t-vel">—</div></div>
+    <div class="trow"><div class="lbl">Orbits</div>    <div class="val" id="t-orb">—</div></div>
+    <div class="trow"><div class="lbl">Lat / Lon</div> <div class="val" id="t-ll">—</div></div>
+  </div>
+  <div id="timeline-wrap" class="draggable" data-panel="timeline-wrap">
+    <div class="drag-handle">⠿ 長押しで移動</div>
+    <div id="track">
+      <div id="track-fill" style="width:0%"></div>
+      <div id="thumb"      style="left:0%"></div>
+      <div id="track-hit"></div>
+    </div>
+    <div id="phase-btns">
+      <div class="pbtn on" id="pb0" onclick="jump(0)">打ち上げ<br>2022.04.01</div>
+      <div class="pbtn"    id="pb1" onclick="jump(.05)">初期軌道<br>周回開始</div>
+      <div class="pbtn"    id="pb2" onclick="jump(.25)">安定周回<br>運用軌道</div>
+      <div class="pbtn"    id="pb3" onclick="jump(.55)">軌道低下<br>大気摩擦</div>
+      <div class="pbtn"    id="pb4" onclick="jump(.88)">再突入<br>2026.03.12</div>
+    </div>
+  </div>
+
+  <!-- 再生ボタン・Speedコントロール: 画面中央下部 -->
+  <div id="play-wrap" class="draggable" data-panel="play-wrap">
+    <div class="drag-handle">⠿ 長押しで移動</div>
+    <button id="playbtn" onclick="togglePlay()">&#9654;</button>
+    <input type="range" id="speed-range" min="1" max="8" value="5" step="1" oninput="setSpd(this.value)">
+    <span id="speed-val">—</span>
+    <span id="speed-lbl">Speed</span>
+  </div>
+
+  <div id="memorial">
+    <div class="m1">2022.04.02 — 2026.03.12</div>
+    <div class="m2">MAGOKORO-X に乗った魂たちへ</div>
+  </div>
+
+  <!-- Color Control + View Mode 右パネル -->
+  <div id="color-panel" class="draggable" data-panel="color-panel">
+    <div class="drag-handle">⠿ 長押しで移動</div>
+    <!-- Color Control 枠 -->
+    <div id="color-box">
+      <div id="color-box-title">Color Control</div>
+      <div id="color-sliders">
+        <div class="cslider">
+          <div class="clbl">色相</div>
+          <input type="range" id="sl-trail-hue" min="0" max="360" value="210" oninput="updateTrailColor()">
+          <div class="cval" id="vl-trail-hue">210</div>
+        </div>
+        <div class="cslider">
+          <div class="clbl">輝度</div>
+          <input type="range" id="sl-trail-bright" min="30" max="100" value="65" oninput="updateTrailColor()">
+          <div class="cval" id="vl-trail-bright">65</div>
+        </div>
+        <div class="cslider">
+          <div class="clbl">長さ</div>
+          <input type="range" id="sl-trail-len" min="0.5" max="15" value="3" step="0.5" oninput="updateTrailLen()">
+          <div class="cval" id="vl-trail-len">3</div>
+        </div>
+        <div class="cpanel-sep"></div>
+        <div class="cslider">
+          <div class="clbl">明度</div>
+          <input type="range" id="sl-bright" min="0" max="100" value="50" oninput="updateColor()">
+          <div class="cval" id="vl-bright">0</div>
+        </div>
+        <div class="cslider">
+          <div class="clbl">海</div>
+          <input type="range" id="sl-ocean" min="0" max="100" value="62" oninput="updateColor()">
+          <div class="cval" id="vl-ocean">0</div>
+        </div>
+        <div class="cslider">
+          <div class="clbl">陸</div>
+          <input type="range" id="sl-land" min="0" max="100" value="50" oninput="updateColor()">
+          <div class="cval" id="vl-land">0</div>
+        </div>
+      </div>
+      <button id="color-reset" onclick="resetColor()">RESET</button>
+    </div>
+    <!-- View Mode 枠 -->
+    <div id="view-box">
+      <div id="view-box-title">View Mode</div>
+      <div id="view-btns">
+        <button id="freebtn"  onclick="setViewMode('free')"  class="vbtn on">🌍 地球儀モード</button>
+        <button id="japanbtn" onclick="setViewMode('japan')" class="vbtn">🇯🇵 日本上空固定</button>
+        <button id="sunbtn"   onclick="setViewMode('sun')"   class="vbtn">☀️ 太陽方向から</button>
+        <button id="moonbtn"  onclick="setViewMode('moon')"  class="vbtn">🌙 月方向から</button>
+        <button id="povbtn"   onclick="setViewMode('pov')"   class="vbtn">🛰 衛星から</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- YouTube overlay -->
+<div id="yt-overlay" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;z-index:50;background:rgba(0,0,0,.95);flex-direction:column;align-items:center;justify-content:center;pointer-events:none;">
+  <div style="text-align:center;padding:40px;">
+    <div style="font-family:'Space Mono',monospace;font-size:9px;letter-spacing:.2em;color:rgba(140,180,255,.6);margin-bottom:16px">TRANSPORTER-4 · LAUNCH</div>
+    <div id="yt-countdown" style="font-family:'Space Mono',monospace;font-size:40px;color:#fff;margin-bottom:24px;text-shadow:0 0 30px rgba(255,100,100,.8)">T - 00:30</div>
+    <a href="https://youtube.com/shorts/yWx0BmO-tx8" target="_blank"
+      style="display:inline-block;font-family:'Space Mono',monospace;font-size:12px;color:#fff;background:rgba(220,50,50,.9);border-radius:4px;padding:14px 32px;text-decoration:none;letter-spacing:.08em;margin-bottom:16px;pointer-events:all;">
+      ▶ YouTubeで実写映像を見る
+    </a><br>
+    <button onclick="closeYT()" style="font-family:'Space Mono',monospace;font-size:9px;color:rgba(160,200,255,.7);background:none;border:.5px solid rgba(255,255,255,.2);border-radius:3px;padding:6px 16px;cursor:pointer;margin-top:12px;pointer-events:all;">
+      3Dシミュレーターに戻る
+    </button>
+  </div>
+</div>
+
+<!-- 右端ディマーレバー -->
+<div id="dimmer-wrap" class="draggable" data-panel="dimmer-wrap">
+  <div class="drag-handle">⠿ 長押しで移動</div>
+  <div id="dimmer-lbl">Dimmer</div>
+  <input type="range" id="dimmer-range" min="0" max="100" value="100"
+    oninput="applyDimmer(this.value)">
+</div>
+
+<div id="endroll-wrap">
+  <div id="endroll-inner"></div>
+  <button id="endroll-skip" onclick="stopEndroll()">SKIP ▶▶</button>
+</div>
+<div id="countdown-wrap">
+  <div id="countdown-site">SLC-40 · CAPE CANAVERAL</div>
+  <div id="countdown-timer">T - 00:30</div>
+  <div id="countdown-status">HOLD</div>
+</div>
+
+<!-- Download log panel -->
+<div id="dl-panel">
+  <div id="dl-panel-header">
+    <div id="dl-panel-title">Earth Texture Download Log</div>
+    <button id="dl-panel-close" onclick="document.getElementById('dl-panel').style.display='none'">✕</button>
+  </div>
+  <div id="dl-log"></div>
+</div>
+
+<!-- Loading screen -->
+<div id="loading">
+  <div class="logo">MAGOKORO-X</div>
+  <div class="spinner" id="spinner">|</div>
+  <div class="label"   id="load-label">Loading Earth textures from NASA...</div>
+  <div class="detail"  id="load-detail"></div>
+  <div class="bar-wrap"><div class="bar" id="load-bar"></div></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/satellite.js/4.1.3/satellite.min.js"></script>
+<script>
+'use strict';
+
+/* ============================================================
+   CONSTANTS  (declared first — no forward-reference errors)
+   ============================================================ */
+const EARTH_KM         = 6371;
+const EARTH_ROT_RATE   = (2 * Math.PI) / 86164;
+const EARTH_ROT_INIT   = 0.269514;
+const SUN_IX = 0.421, SUN_IZ = 0.907;
+const KSC_LAT = 28.5619, KSC_LON = -80.5428;
+const LAUNCH_PRE_SEC   = 30;
+const LAUNCH_POST_SEC  = 600;
+const SPEED_VALS       = [1,10,60,180,540,1080,3600,10800];
+const SPEED_LABELS_JA  = ['1×','10×','1分×','3分×','9分×','18分×','1h×','3h×'];
+const SPEED_LABELS_EN  = ['1×','10×','1min×','3min×','9min×','18min×','1h×','3h×'];
+let   SPEED_LABELS     = SPEED_LABELS_EN; /* デフォルトEN */
+const TRAIL_MAX        = 3000;
+const LAUNCH_TRAIL_MAX = 20000; /* 打ち上げ専用永続トレイル */
+const TLE1 = '1 60464U 24149AF  26053.15934306  .00010645  00000-0  57013-3 0  9993';
+const TLE2 = '2 60464  97.4645 130.4132 0012215 204.6542 155.4087 15.13241584 28682';
+const T_LAUNCH    = new Date('2022-04-01T16:24:16Z');
+const T_SIM_START = new Date(T_LAUNCH.getTime() - 30000);
+const T_REENTRY   = new Date('2026-03-12T00:00:00Z');
+const TOTAL_MS    = T_REENTRY - T_SIM_START;
+const PHASES = [
+  {t:0,   n:'打ち上げ',     d:'SpaceX Falcon 9 によりケネディ宇宙センターから打ち上げ。遺灰・折り紙・メッセージ・DNAサンプルを搭載。'},
+  {t:.05, n:'初期軌道投入', d:'高度約550kmの太陽同期軌道（傾斜角97.46°）に投入成功。軌道周期94分。15.13回/日で地球を周回。'},
+  {t:.25, n:'安定周回軌道', d:'青い地球を見守りながら、搭乗者の魂が宇宙を旅し続ける。毎周ごとに異なる大陸の姿が広がった。'},
+  {t:.55, n:'軌道低下',     d:'大気抵抗により軌道高度が徐々に低下。MAGOKORO-X は静かに地球へ近づいていく。'},
+  {t:.88, n:'大気圏再突入', d:'2026年3月12日、大気圏に突入。搭乗者たちは美しい流れ星となり、夜空に溶けて永遠の星となった。'},
+];
+
+const FLIGHT_EVS = [
+  {sec:0,  msg:'IGNITION — メインエンジン点火'},
+  {sec:3,  msg:'LIFTOFF — Falcon 9 リフトオフ'},
+  {sec:75, msg:'MAX-Q — 最大動圧通過'},
+  {sec:150,msg:'MECO — 第1段エンジン燃焼終了'},
+  {sec:154,msg:'STAGE SEP — 第1・第2段分離'},
+  {sec:181,msg:'FAIRING SEP — フェアリング分離'},
+  {sec:480,msg:'SECO-1 — 第2段エンジン燃焼終了'},
+  {sec:532,msg:'BOOSTER LANDING — ドローン船着陸成功'},
+];
+
+/* ============================================================
+   SPINNER
+   ============================================================ */
+const SPIN_FRAMES = ['|', '/', '—', '\\'];
+let spinIdx = 0;
+const spinEl = document.getElementById('spinner');
+const spinTimer = setInterval(() => {
+  spinEl.textContent = SPIN_FRAMES[spinIdx++ % 4];
+}, 120);
+
+function setLoadStatus(label, detail, pct) {
+  document.getElementById('load-label').textContent  = label;
+  document.getElementById('load-detail').textContent = detail || '';
+  if (pct !== undefined) document.getElementById('load-bar').style.width = pct + '%';
+}
+
+/* ============================================================
+   TEXTURE URLS
+   優先順: NASA Blue Marble (雲なし・海底なし) → three.js 2048px → CDN各種
+   ============================================================ */
+const TEX = {
+  day: [
+    /* NASA Blue Marble Next Generation 雲なし 5400x2700 (純粋な衛星写真) */
+    'https://eoimages.gsfc.nasa.gov/images/imagerecords/76000/76487/world.200408.3x5400x2700.jpg',
+    /* 同 2048px版 */
+    'https://eoimages.gsfc.nasa.gov/images/imagerecords/74000/74117/world.200409.3x2048x1024.jpg',
+    /* three.js付属 (確実なフォールバック) */
+    'https://raw.githubusercontent.com/mrdoob/three.js/r128/examples/textures/planets/earth_atmos_2048.jpg',
+    'https://unpkg.com/three@0.128.0/examples/textures/planets/earth_atmos_2048.jpg',
+    'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/textures/planets/earth_atmos_2048.jpg',
+  ],
+  night: [
+    /* NASA Earth at Night 2012 3600x1800 */
+    'https://eoimages.gsfc.nasa.gov/images/imagerecords/79000/79765/dnb_land_ocean_ice.2012.3600x1800.jpg',
+    /* three.js付属 */
+    'https://raw.githubusercontent.com/mrdoob/three.js/r128/examples/textures/planets/earth_lights_2048.png',
+    'https://unpkg.com/three@0.128.0/examples/textures/planets/earth_lights_2048.png',
+    'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/textures/planets/earth_lights_2048.png',
+  ],
+};
+
+function loadImg(url) {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    /* 60秒タイムアウト — 大きな画像ファイルのダウンロードに十分な時間を確保 */
+    const timer = setTimeout(() => {
+      img.src = '';
+      resolve(null);
+    }, 60000);
+    img.onload  = () => { clearTimeout(timer); resolve(img); };
+    img.onerror = () => { clearTimeout(timer); resolve(null); };
+    img.src = url;
+  });
+}
+
+function imgToTex(img, renderer) {
+  const tex = new THREE.Texture(img);
+  /* 高精細化: ミップマップ + 異方性フィルタリング */
+  tex.generateMipmaps  = true;
+  tex.minFilter        = THREE.LinearMipmapLinearFilter;
+  tex.magFilter        = THREE.LinearFilter;
+  tex.anisotropy       = renderer.capabilities.getMaxAnisotropy();
+  tex.needsUpdate      = true;
+  return tex;
+}
+
+async function fetchTexGroup(urls, name, pctStart, pctEnd, renderer) {
+  const L = I18N[currentLang];
+  const MSG = L.dl_msg;
+  for (let i = 0; i < urls.length; i++) {
+    const url    = urls[i];
+    const domain = url.split('/')[2];
+    dlLog(`[${name}] ${i+1}/${urls.length} → ${domain}`);
+    setLoadStatus(MSG, `${name} (${i+1}/${urls.length}): ${domain}`, pctStart);
+    const img = await loadImg(url);
+    if (img) {
+      dlLog(`[${name}] ✓ ${domain}`);
+      setLoadStatus(MSG, `${name} ${L.dl_ok}`, pctEnd);
+      return imgToTex(img, renderer);
+    }
+    dlLog(`[${name}] ✗ ${domain}`);
+  }
+  return null;
+}
+
+/* ============================================================
+   MOBILE DETECTION & GLOBALS
+   ============================================================ */
+const IS_MOBILE = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+               || window.innerWidth <= 768;
+
+/* Camera distance — pinch zoom で変更 */
+let CAM_R_CUR = 3.2;
+const CAM_R_MIN = 1.5, CAM_R_MAX = 8.0;
+
+/* ============================================================
+   RENDERER
+   ============================================================ */
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: !IS_MOBILE });
+renderer.setPixelRatio(IS_MOBILE ? Math.min(window.devicePixelRatio, 1.5) : Math.min(window.devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.2;
+
+function resize() {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+
+/* ============================================================
+   SCENE / CAMERA
+   ============================================================ */
+const scene  = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.01, 500);
+const CAM_R = 3.2, CAM_PHI = 0.19;
+let camTheta = 0;
+
+function applyCam(th) {
+  camera.position.set(
+    CAM_R_CUR * Math.cos(CAM_PHI) * Math.sin(th),
+    CAM_R_CUR * Math.sin(CAM_PHI),
+    CAM_R_CUR * Math.cos(CAM_PHI) * Math.cos(th)
+  );
+  camera.lookAt(0, 0, 0);
+}
+applyCam(0);
+resize();
+
+/* POV専用カメラ — メインカメラとは完全に独立 */
+const povCamera = new THREE.PerspectiveCamera(110, window.innerWidth/window.innerHeight, 0.001, 500);
+window.addEventListener('resize', () => {
+  povCamera.aspect = window.innerWidth/window.innerHeight;
+  povCamera.updateProjectionMatrix();
+});
+
+/* マウスドラッグ: windowレベルで受け取り、UI要素クリックは除外 */
+let mouseDragging = false, lastMX = 0, viewMode = 'free';
+window.addEventListener('mousedown', e => {
+  /* ボタン・input・パネル類は除外 */
+  if (e.target.tagName === 'BUTTON' || e.target.tagName === 'INPUT' ||
+      e.target.tagName === 'A' || e.target.closest('#dl-panel') ||
+      e.target.closest('#countdown-wrap') || e.target.closest('#endroll-wrap') ||
+      e.target.closest('#yt-overlay')) return;
+  if (viewMode !== 'free') return;
+  mouseDragging = true;
+  lastMX = e.clientX;
+});
+window.addEventListener('mousemove', e => {
+  if (!mouseDragging) return;
+  camTheta -= (e.clientX - lastMX) * 0.005;
+  lastMX = e.clientX;
+  applyCam(camTheta);
+});
+window.addEventListener('mouseup', () => mouseDragging = false);
+document.getElementById('c').addEventListener('touchstart', e => {
+  if (e.touches.length === 1) {
+    lastMX = e.touches[0].clientX;
+  } else if (e.touches.length === 2) {
+    window._pinchDist = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY);
+    window._pinchR = CAM_R_CUR;
+  }
+}, { passive: true });
+document.getElementById('c').addEventListener('touchmove', e => {
+  if (e.touches.length === 1) {
+    if (viewMode !== 'free') return;
+    camTheta -= (e.touches[0].clientX - lastMX) * 0.005;
+    lastMX = e.touches[0].clientX;
+    applyCam(camTheta);
+  } else if (e.touches.length === 2 && window._pinchDist) {
+    const dist = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY);
+    CAM_R_CUR = Math.max(CAM_R_MIN, Math.min(CAM_R_MAX, window._pinchR * window._pinchDist / dist));
+    if (viewMode === 'free') applyCam(camTheta);
+  }
+}, { passive: true });
+
+/* ============================================================
+   HELPERS  (no dependency on scene objects)
+   ============================================================ */
+function llaToVec3(lat, lon, altKm) {
+  const phi = lat * Math.PI / 180, lam = lon * Math.PI / 180;
+  const r   = (EARTH_KM + altKm) / EARTH_KM;
+  return new THREE.Vector3(
+    r * Math.cos(phi) * Math.cos(lam),
+    r * Math.sin(phi),
+   -r * Math.cos(phi) * Math.sin(lam)
+  );
+}
+
+const satrec = satellite.twoline2satrec(TLE1, TLE2);
+
+function getSatPos(tv) {
+  const date = new Date(T_SIM_START.getTime() + tv * TOTAL_MS);
+  const pv = satellite.propagate(satrec, date);
+  if (!pv || !pv.position) return null;
+  const geo = satellite.eciToGeodetic(pv.position, satellite.gstime(date));
+  return {
+    lat:   satellite.degreesLat(geo.latitude),
+    lon:   satellite.degreesLong(geo.longitude),
+    alt:   geo.height,
+    speed: pv.velocity ? Math.sqrt(pv.velocity.x**2 + pv.velocity.y**2 + pv.velocity.z**2) : 7.6,
+  };
+}
+
+function getLaunchElapsed(tv) { return tv * TOTAL_MS / 1000 - 30; }
+function phaseIdx(tv) { let i = 0; PHASES.forEach((p, j) => { if (tv >= p.t) i = j; }); return i; }
+
+/* ============================================================
+   EARTH SHADERS
+   ============================================================ */
+const EARTH_VERT = `
+  varying vec2 vUv;
+  varying vec3 vNorm;
+  varying vec3 vWorldPos;
+  void main(){
+    vUv       = uv;
+    vNorm     = normalize(mat3(modelMatrix) * normal);
+    vWorldPos = (modelMatrix * vec4(position, 1.0)).xyz;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const EARTH_FRAG = `
+  uniform sampler2D dayMap;
+  uniform sampler2D nightMap;
+  uniform vec3  sunDir;
+  uniform vec3  camPos;
+  uniform float brightness;
+  uniform float oceanBoost;
+  uniform float landBoost;
+  varying vec2 vUv;
+  varying vec3 vNorm;
+  varying vec3 vWorldPos;
+
+  void main(){
+    vec3 N = normalize(vNorm);
+    vec3 S = normalize(sunDir);
+    vec3 V = normalize(camPos - vWorldPos);
+
+    float NdotS  = dot(N, S);
+    float dayMix = smoothstep(-0.22, 0.26, NdotS);
+
+    vec3 dayRaw   = texture2D(dayMap,   vUv).rgb;
+    vec3 nightCol = texture2D(nightMap, vUv).rgb;
+
+    /* Ocean detection (raw texture, before color shift) */
+    float isOcean = smoothstep(0.02, 0.16, dayRaw.b - dayRaw.r - 0.02);
+
+    /* Per-channel color boosts */
+    vec3 dayCol = dayRaw;
+    dayCol.b += oceanBoost * isOcean;        /* boost ocean blue */
+    dayCol.g += landBoost  * (1.0-isOcean); /* boost land green */
+    dayCol = clamp(dayCol, 0.0, 1.0);
+
+    /* Day surface — higher ambient floor for correct Earth albedo */
+    float diff    = max(NdotS, 0.0);
+    vec3  daySurf = dayCol * (0.18 + diff * 1.10) * brightness;
+
+    /* Ocean specular (Blinn-Phong) */
+    vec3 H  = normalize(S + V);
+    float sp= pow(max(dot(N, H), 0.0), 60.0);
+    daySurf += vec3(0.55, 0.78, 1.0) * sp * isOcean * dayMix * 0.80;
+
+    /* Terminator warm glow */
+    float term = smoothstep(-0.24,-0.02,NdotS) * (1.0-smoothstep(-0.02,0.22,NdotS));
+    daySurf   += vec3(0.62, 0.20, 0.03) * term * 1.5;
+
+    /* Night side: city lights */
+    vec3 city  = pow(nightCol * 2.8, vec3(1.7));
+    vec3 night = city + vec3(0.008, 0.012, 0.030);
+
+    /* Blend */
+    vec3 col = mix(night, daySurf, dayMix);
+
+    /* Limb darkening */
+    float rim = max(dot(N, V), 0.0);
+    col *= 0.35 + 0.65 * smoothstep(0.0, 0.42, rim);
+
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+const ATM_VERT = `
+  uniform vec3 viewVector;
+  varying float intensity;
+  void main(){
+    vec3 vN = normalize(normalMatrix * normal);
+    vec3 vV = normalize(normalMatrix * viewVector);
+    intensity = pow(max(0.0, 0.52 - dot(vN, vV)), 4.5);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+const ATM_FRAG = `
+  uniform vec3 glowColor;
+  varying float intensity;
+  void main(){ gl_FragColor = vec4(glowColor * intensity, intensity); }
+`;
+
+/* ============================================================
+   BUILD SCENE  (called after textures are ready)
+   ============================================================ */
+let earthMesh, atmMat, satObj, orbitLine, trailLine, launchTrailLine, kscBeacon, launchFlare;
+let earthRotation = EARTH_ROT_INIT;
+let trailPositions = [];
+let launchTrailPositions = []; /* 打ち上げ専用: 消えない */
+
+function buildScene(dayTex, nightTex) {
+  /* Stars */
+  const sv = [], sc = [];
+  for (let i = 0; i < 10000; i++) {
+    const th = Math.random()*Math.PI*2, ph = Math.acos(2*Math.random()-1), r = 90+Math.random()*20;
+    sv.push(r*Math.sin(ph)*Math.cos(th), r*Math.sin(ph)*Math.sin(th), r*Math.cos(ph));
+    const b = .3+Math.random()*.7, w = Math.random();
+    sc.push(b+(w>.85?.1:0), b, b+(w<.15?.15:0));
+  }
+  const sg = new THREE.BufferGeometry();
+  sg.setAttribute('position', new THREE.Float32BufferAttribute(sv, 3));
+  sg.setAttribute('color',    new THREE.Float32BufferAttribute(sc, 3));
+  scene.add(new THREE.Points(sg, new THREE.PointsMaterial({size:.09,sizeAttenuation:true,vertexColors:true})));
+
+  /* Sun */
+  const sunLight = new THREE.DirectionalLight(0xfff4e0, 2.8);
+  sunLight.position.set(SUN_IX*10, 0, SUN_IZ*10);
+  scene.add(sunLight);
+  scene.add(new THREE.AmbientLight(0x06101e, 0.5));
+  window._sunLight = sunLight;
+
+  /* Earth */
+  const earthUniforms = {
+    dayMap:     { value: dayTex   },
+    nightMap:   { value: nightTex },
+    sunDir:     { value: new THREE.Vector3(SUN_IX, 0, SUN_IZ).normalize() },
+    camPos:     { value: camera.position.clone() },
+    brightness: { value: 1.0 },
+    oceanBoost: { value: 0.0 },
+    landBoost:  { value: 0.0 },
+  };
+  window._earthUni = earthUniforms;
+
+  earthMesh = new THREE.Mesh(
+    IS_MOBILE ? new THREE.SphereGeometry(1,64,32) : new THREE.SphereGeometry(1,256,128),
+    new THREE.ShaderMaterial({
+      uniforms: earthUniforms,
+      vertexShader: EARTH_VERT,
+      fragmentShader: EARTH_FRAG,
+    })
+  );
+  scene.add(earthMesh);
+
+  /* Atmosphere glow */
+  atmMat = new THREE.ShaderMaterial({
+    transparent:true, side:THREE.FrontSide, depthWrite:false,
+    uniforms:{ glowColor:{value:new THREE.Color(0x1a60ff)}, viewVector:{value:camera.position.clone()} },
+    vertexShader:ATM_VERT, fragmentShader:ATM_FRAG,
+  });
+  const atmMesh2 = new THREE.Mesh(new THREE.SphereGeometry(1.07,64,32), atmMat);
+  scene.add(atmMesh2);
+  window._atmMesh = atmMesh2;
+
+  const rimMat = new THREE.ShaderMaterial({
+    transparent:true, side:THREE.BackSide, depthWrite:false,
+    uniforms:{ glowColor:{value:new THREE.Color(0x0033cc)}, viewVector:{value:camera.position.clone()} },
+    vertexShader:ATM_VERT, fragmentShader:ATM_FRAG,
+  });
+  const rimMesh2 = new THREE.Mesh(new THREE.SphereGeometry(1.03,64,32), rimMat);
+  scene.add(rimMesh2);
+  window._rimMat  = rimMat;
+  window._rimMesh = rimMesh2;
+
+  /* Satellite */
+  satObj = new THREE.Mesh(
+    new THREE.SphereGeometry(0.018,8,8),
+    new THREE.MeshBasicMaterial({color:0xffffff})
+  );
+  scene.add(satObj);
+
+  /* 軌道リング: TLEパラメータから正確に計算
+   * ECI座標系: X=春分点, Y=北極, Z=右手系
+   * llaToVec3座標系: x=cos(lat)*cos(lon), y=sin(lat), z=-cos(lat)*sin(lon)
+   *   → lon=0がX+, lon=90WがZ+, 北極がY+
+   * ECI→llaToVec3: ECI_X→llaX, ECI_Z→-llaZ, ECI_Y→llaY
+   *   つまり (ex,ey,ez)ECI → (ex, ey, -ez)lla ... ただしRAAN回転後に適用
+   */
+  const ops = [];
+  {
+    const r_orb = 1.0837;
+    const incl  = 97.4645 * Math.PI / 180;
+    /* RAA N=130.4°はepoch(2026-02-22)。打ち上げ時(2022-04-01)はSSO歳差で補正
+     * SSO歳差: ≈0.9856°/day 東向き → 1422日×0.9856 = 1401° → mod360 = 81°
+     * 130.4 - 81 = 49.4° ... ただし表示はおおよそでよい */
+    const raan  = 130.4 * Math.PI / 180; /* epochのRAAN、視覚的歪みには影響少 */
+
+    for (let i = 0; i <= 360; i++) {
+      const u  = i / 360 * Math.PI * 2;
+      /* 軌道面上の点 (近点引数=0, 真円) */
+      const px = Math.cos(u);                    /* 軌道面X */
+      const py = Math.sin(u);                    /* 軌道面Y */
+      /* RAAN回転(Z軸=北極周り) */
+      const ex = px * Math.cos(raan) - py * Math.sin(incl) * Math.sin(raan);
+      const ey = py * Math.cos(incl);
+      const ez = px * Math.sin(raan) + py * Math.sin(incl) * Math.cos(raan);
+      /* ECI→Three.js llaToVec3系: X→X, Y→Y, Z→-Z */
+      ops.push(new THREE.Vector3(ex * r_orb, ey * r_orb, -ez * r_orb));
+    }
+  }
+  orbitLine = new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints(ops),
+    new THREE.LineBasicMaterial({color:0x1a3a6a,transparent:true,opacity:0.28})
+  );
+  scene.add(orbitLine);
+
+  /* Trail */
+  const tBuf = new Float32Array(TRAIL_MAX*3);
+  const tGeo = new THREE.BufferGeometry();
+  tGeo.setAttribute('position', new THREE.BufferAttribute(tBuf,3));
+  tGeo.setDrawRange(0,0);
+  trailLine = new THREE.Line(tGeo, new THREE.LineBasicMaterial({color:0x00d4ff,transparent:true,opacity:0.85}));
+  scene.add(trailLine);
+
+  /* 打ち上げ専用永続トレイル — 太く・白 */
+  const ltBuf = new Float32Array(LAUNCH_TRAIL_MAX*3);
+  const ltGeo = new THREE.BufferGeometry();
+  ltGeo.setAttribute('position', new THREE.BufferAttribute(ltBuf,3));
+  ltGeo.setDrawRange(0,0);
+  launchTrailLine = new THREE.Line(ltGeo, new THREE.LineBasicMaterial({
+    color:0xffffff, transparent:true, opacity:0.95, linewidth:3
+  }));
+  scene.add(launchTrailLine);
+
+  /* KSC beacon — now safe, EARTH_KM already defined */
+  kscBeacon = new THREE.Mesh(
+    new THREE.SphereGeometry(0.010,8,8),
+    new THREE.MeshBasicMaterial({color:0x00ff44,transparent:true,opacity:0})
+  );
+  kscBeacon.position.copy(llaToVec3(KSC_LAT, KSC_LON, 0.5));
+  earthMesh.add(kscBeacon);
+
+  /* Launch flare */
+  launchFlare = new THREE.Mesh(
+    new THREE.SphereGeometry(0.012,8,8),
+    new THREE.MeshBasicMaterial({color:0xffaa33,transparent:true,opacity:0})
+  );
+  launchFlare.visible = false;
+  earthMesh.add(launchFlare);
+}
+
+/* ============================================================
+   CONTROLS
+   ============================================================ */
+let t = 0, playing = false, spd = 5, lastTs = null;
+
+function togglePlay() {
+  playing = !playing;
+  if (t >= 1.0) { t=0; clearAllTrails(); earthRotation=EARTH_ROT_INIT; playing=true; }
+  document.getElementById('playbtn').innerHTML = playing ? '&#9646;&#9646;' : '&#9654;';
+  lastTs = null;
+}
+function clearTrails() {
+  trailPositions = [];
+  if (trailLine) trailLine.geometry.setDrawRange(0,0);
+  /* 打ち上げトレイルは消さない */
+}
+function clearAllTrails() {
+  trailPositions = []; launchTrailPositions = [];
+  if (trailLine)       trailLine.geometry.setDrawRange(0,0);
+  if (launchTrailLine) launchTrailLine.geometry.setDrawRange(0,0);
+}
+function jump(tv) {
+  t = tv; clearAllTrails(); window._ltc = false;
+  earthRotation = EARTH_ROT_INIT + (tv*TOTAL_MS/1000) * EARTH_ROT_RATE;
+  lastTs = null;
+  if (tv===0 && viewMode==='free') {
+    /* KSCのワールド座標 = toW()と同じ正しいY軸回転で計算 */
+    const kLocal = llaToVec3(KSC_LAT, KSC_LON, 0);
+    const R = earthRotation;
+    const kwx =  kLocal.x*Math.cos(R) + kLocal.z*Math.sin(R);
+    const kwz = -kLocal.x*Math.sin(R) + kLocal.z*Math.cos(R);
+    camTheta = Math.atan2(kwx, kwz);
+    applyCam(camTheta);
+  }
+  if (!playing) { playing=true; document.getElementById('playbtn').innerHTML='&#9646;&#9646;'; }
+}
+function setSpd(v) { spd=parseInt(v); document.getElementById('speed-val').textContent=SPEED_LABELS[spd-1]; }
+function setViewMode(mode) {
+  viewMode = mode;
+  document.querySelectorAll('.vbtn').forEach(b=>b.classList.remove('on'));
+  const ids={free:'freebtn',japan:'japanbtn',sun:'sunbtn',moon:'moonbtn',pov:'povbtn'};
+  if (ids[mode]) document.getElementById(ids[mode]).classList.add('on');
+  if (mode === 'pov') {
+    /* 衛星POV: デフォルト10倍速 */
+    setSpd(2); /* SPEED_VALS[1]=10× */
+    document.getElementById('speed-range').value = 2;
+  }
+  if (mode==='free') applyCam(camTheta);
+}
+
+const track    = document.getElementById('track');
+const trackHit = document.getElementById('track-hit');
+let dragging = false;
+function seekTo(ex) {
+  const r = track.getBoundingClientRect();
+  t = Math.max(0, Math.min(1,(ex-r.left)/r.width));
+  earthRotation = EARTH_ROT_INIT + (t*TOTAL_MS/1000)*EARTH_ROT_RATE;
+  clearAllTrails(); lastTs = null;
+}
+/* track-hitが広いヒット領域を担当 */
+trackHit.addEventListener('mousedown', e=>{dragging=true; seekTo(e.clientX); e.stopPropagation();});
+window.addEventListener('mousemove',   e=>{if(dragging) seekTo(e.clientX);});
+window.addEventListener('mouseup',     ()=>dragging=false);
+trackHit.addEventListener('touchstart', e=>{ seekTo(e.touches[0].clientX); },{passive:true});
+trackHit.addEventListener('touchmove',  e=>{ e.preventDefault(); seekTo(e.touches[0].clientX); });
+
+/* ============================================================
+   UI UPDATE
+   ============================================================ */
+function updateUI(tv, pos) {
+  const pi = phaseIdx(tv);
+  document.getElementById('phase-name').textContent = PHASES[pi].n;
+  document.getElementById('phase-desc').textContent = PHASES[pi].d;
+  const sm = T_SIM_START.getTime() + tv*TOTAL_MS;
+  const d  = new Date(Math.round(sm));
+  const f  = v => String(v).padStart(2,'0');
+  const jst= new Date(Math.round(sm) + 9*3600000);
+  document.getElementById('t-date').textContent =
+    `${d.getUTCFullYear()}.${f(d.getUTCMonth()+1)}.${f(d.getUTCDate())} ${f(d.getUTCHours())}:${f(d.getUTCMinutes())}:${f(d.getUTCSeconds())} UTC\n`+
+    `${jst.getUTCFullYear()}.${f(jst.getUTCMonth()+1)}.${f(jst.getUTCDate())} ${f(jst.getUTCHours())}:${f(jst.getUTCMinutes())}:${f(jst.getUTCSeconds())} JST`;
+  const el = getLaunchElapsed(tv), inL = el>=0&&el<=LAUNCH_POST_SEC;
+  if (pos && pos.alt>0) {
+    document.getElementById('t-alt').textContent = Math.round(pos.alt)+' km';
+    document.getElementById('t-vel').textContent = pos.speed.toFixed(2)+' km/s';
+    document.getElementById('t-orb').textContent = inL
+      ? `T+${f(Math.floor(el/60))}:${f(Math.floor(el%60))}`
+      : Math.floor(tv*TOTAL_MS/86400000*15.13).toLocaleString()+' 周';
+    document.getElementById('t-ll').textContent  = `${pos.lat>=0?'+':''}${pos.lat.toFixed(2)}° / ${pos.lon>=0?'+':''}${pos.lon.toFixed(2)}°`;
+  } else {
+    ['t-alt','t-vel','t-orb','t-ll'].forEach(id=>document.getElementById(id).textContent='—');
+  }
+  const pct = tv*100;
+  document.getElementById('track-fill').style.width = pct+'%';
+  document.getElementById('thumb').style.left = pct+'%';
+  const ts=[0,.05,.25,.55,.88];
+  ['pb0','pb1','pb2','pb3','pb4'].forEach((id,i)=>
+    document.getElementById(id).classList.toggle('on', tv>=ts[i]&&(i===4||tv<(ts[i+1]||1))));
+}
+
+function updateCountdown(tv) {
+  const el=getLaunchElapsed(tv), wrap=document.getElementById('countdown-wrap');
+  const f = v => String(Math.floor(v)).padStart(2,'0');
+  if (el<-LAUNCH_PRE_SEC||el>LAUNCH_POST_SEC) { wrap.style.display='none'; return; }
+  wrap.style.display='block';
+  const timer=document.getElementById('countdown-timer'), stat=document.getElementById('countdown-status');
+  if (el<0) {
+    const rem=Math.ceil(-el);
+    timer.textContent=`T - ${f(rem/60)}:${f(rem%60)}`;
+    timer.style.color=rem<=10?'#ff6644':'#fff';
+    stat.textContent = rem<=10 ? I18N[currentLang].terminal_count : I18N[currentLang].countdown_lbl;
+  } else {
+    timer.textContent=`T + ${f(el/60)}:${f(el%60)}`; timer.style.color='#44ffaa';
+    let cur=''; for(const ev of FLIGHT_EVS) if(el>=ev.sec) cur=ev.msg;
+    stat.textContent=cur; stat.style.color='rgba(100,255,180,.9)';
+  }
+  let ytBtn=document.getElementById('yt-launch-btn');
+  if(!ytBtn){
+    ytBtn=document.createElement('button');
+    ytBtn.id='yt-launch-btn';
+    ytBtn.textContent = I18N[currentLang].yt_launch_btn;
+    ytBtn.style.cssText='margin-top:14px;font-family:"Space Mono",monospace;font-size:9px;color:#fff;background:rgba(220,50,50,.8);border:none;border-radius:3px;padding:6px 16px;cursor:pointer;letter-spacing:.08em;pointer-events:all';
+    ytBtn.onclick=openYT;
+    wrap.appendChild(ytBtn);
+  }
+  updateYTOverlay(el);
+}
+
+/* ============================================================
+   ENDROLL
+   ============================================================ */
+const _ER="WyJNQUdPS09STy1YIE1lbW9pciIsIiIsIkNvcHlyaWdodCDCqSAyMDI2IiwiTHVuYUxhbmRlcnMiLCIiLCJQcm9ncmFtIERpcmVjdG9yIiwiRHVrZSBUYXRla2F3YSIsIiIsIk9yYml0YWwgU2ltdWxhdGlvbiIsIkNvZGluZyBieSBDbGF1ZGUgQUkiLCIiLCJTcGVjaWFsIFRoYW5rcyB0byIsIlNQQUNFIE5USyIsIlRzdWt1YmEsIEphcGFuIiwiIiwiIiwiSW4gTWVtb3J5IG9mIEFsbCIsIldobyBKb3VybmV5ZWQiLCJBbW9uZyB0aGUgU3RhcnMiXQ==";
+let _erAnim=null;
+function startEndroll() {
+  const wrap=document.getElementById('endroll-wrap'), inner=document.getElementById('endroll-inner');
+  const lines=JSON.parse(atob(_ER)); inner.innerHTML='';
+  lines.forEach((line,i)=>{
+    const div=document.createElement('div');
+    div.className=i===0?'er-line er-title':!line?'er-blank':i<=3?'er-line er-main':'er-line er-sub';
+    div.textContent=line; inner.appendChild(div);
+  });
+  const pad=document.createElement('div'); pad.style.height='120px'; inner.appendChild(pad);
+  wrap.style.display='block';
+  const t0=performance.now(), totalH=inner.offsetHeight+window.innerHeight, dur=totalH/40*1000;
+  function anim(now){
+    inner.style.transform=`translateY(${window.innerHeight-(now-t0)/dur*totalH}px)`;
+    if((now-t0)<dur*1.05) _erAnim=requestAnimationFrame(anim); else wrap.style.display='none';
+  }
+  _erAnim=requestAnimationFrame(anim);
+}
+function stopEndroll(){if(_erAnim)cancelAnimationFrame(_erAnim);document.getElementById('endroll-wrap').style.display='none';}
+
+/* ============================================================
+   COLOR / TRAIL CONTROLS
+   ============================================================ */
+let trailHue = 210, trailBright = 60, trailKeepOrbits = 3.0;
+
+function updateColor() {
+  const bright = parseInt(document.getElementById('sl-bright').value);
+  const ocean  = parseInt(document.getElementById('sl-ocean').value);
+  const land   = parseInt(document.getElementById('sl-land').value);
+  /* toneMappingExposureは全体輝度（衛星はMeshBasicMaterialなので影響なし） */
+  renderer.toneMappingExposure = 0.5 + (bright / 100) * 1.5;
+  if (window._earthUni) {
+    window._earthUni.brightness.value  = 0.5 + (bright / 100) * 1.3;
+    window._earthUni.oceanBoost.value  = -0.20 + (ocean / 100) * 0.80;
+    window._earthUni.landBoost.value   = (land - 50) / 50 * 0.35;
+  }
+  const fmt = v => (v >= 50 ? '+' : '') + (v - 50);
+  document.getElementById('vl-bright').textContent = fmt(bright);
+  document.getElementById('vl-ocean').textContent  = fmt(ocean);
+  document.getElementById('vl-land').textContent   = fmt(land);
+}
+
+function updateTrailLen() {
+  trailKeepOrbits = parseFloat(document.getElementById('sl-trail-len').value);
+  document.getElementById('vl-trail-len').textContent = trailKeepOrbits.toFixed(1);
+  const tKeep = t - trailKeepOrbits * 94 * 60 / (TOTAL_MS / 1000);
+  while (trailPositions.length > 0 && trailPositions[0].t < tKeep) trailPositions.shift();
+}
+
+function hslToHex(h, s, l) {
+  let r, g, b;
+  if (s === 0) { r = g = b = l; }
+  else {
+    const q = l < 0.5 ? l*(1+s) : l+s-l*s, p = 2*l-q;
+    r = hue2rgb(p,q,h+1/3); g = hue2rgb(p,q,h); b = hue2rgb(p,q,h-1/3);
+  }
+  return (Math.round(r*255)<<16)|(Math.round(g*255)<<8)|Math.round(b*255);
+}
+function hue2rgb(p,q,t){if(t<0)t+=1;if(t>1)t-=1;if(t<1/6)return p+(q-p)*6*t;if(t<.5)return q;if(t<2/3)return p+(q-p)*(2/3-t)*6;return p;}
+
+function resetColor() {
+  document.getElementById('sl-bright').value = 50;
+  document.getElementById('sl-ocean').value  = 62;
+  document.getElementById('sl-land').value   = 50;
+  document.getElementById('sl-trail-hue').value    = 210;
+  document.getElementById('sl-trail-bright').value = 65;
+  document.getElementById('sl-trail-len').value    = 3;
+  updateColor(); updateTrailColor(); updateTrailLen();
+}
+
+function updateTrailColor() {
+  trailHue    = parseInt(document.getElementById('sl-trail-hue').value);
+  trailBright = parseInt(document.getElementById('sl-trail-bright').value);
+  document.getElementById('vl-trail-hue').textContent    = trailHue;
+  document.getElementById('vl-trail-bright').textContent = trailBright;
+  /* slider 30→100 を l=0.25→0.97 にマップ
+   * l=0.50 で最大彩度。s=1.0 で最鮮明。l>=0.88で白フェード。
+   * 赤(0°)・橙(30°)・黄(60°)・緑(120°)・水色(180°)・青(240°)・紫(300°) */
+  const h = trailHue / 360;
+  const l = 0.25 + (trailBright - 30) / 70 * 0.72;
+  const s = l >= 0.88 ? Math.max(0, 1.0-(l-0.88)/0.09) : 1.0;
+  const hex = hslToHex(h, s, Math.min(l, 0.97));
+  if (trailLine) trailLine.material.color.setHex(hex);
+  if (satObj)    satObj.material.color.setHex(hex);
+  window._satColorHex = hex;
+}
+
+/* ============================================================
+   WORLD CITIES  (lat, lon, name)
+   ============================================================ */
+const CITIES = [
+  [35.68, 139.69,'Tokyo'],      [31.23, 121.47,'Shanghai'],
+  [39.91, 116.39,'Beijing'],    [37.57, 126.98,'Seoul'],
+  [22.32, 114.17,'Hong Kong'],  [ 1.35, 103.82,'Singapore'],
+  [19.08,  72.88,'Mumbai'],     [28.61,  77.21,'Delhi'],
+  [30.04,  31.24,'Cairo'],      [55.75,  37.62,'Moscow'],
+  [51.51,  -0.13,'London'],     [48.85,   2.35,'Paris'],
+  [52.52,  13.40,'Berlin'],     [41.90,  12.50,'Rome'],
+  [40.42,  -3.70,'Madrid'],     [41.01,  28.98,'Istanbul'],
+  [25.20,  55.27,'Dubai'],      [-33.87,151.21,'Sydney'],
+  [-23.55, -46.63,'São Paulo'],  [40.71, -74.00,'New York'],
+  [34.05,-118.24,'Los Angeles'],[41.88, -87.63,'Chicago'],
+  [19.43, -99.13,'Mexico City'],[43.65, -79.38,'Toronto'],
+  [ 6.52,   3.38,'Lagos'],      [-26.20,  28.04,'Johannesburg'],
+];
+
+let cityMarkers = [];   /* THREE.Mesh on earthMesh */
+let cityLabels  = [];   /* HTML div elements */
+
+function buildCities() {
+  const layer = document.getElementById('city-layer');
+  layer.innerHTML = '';
+  cityMarkers = [];
+  cityLabels  = [];
+
+  CITIES.forEach(([lat, lon, name]) => {
+    /* 3Dドット不要。地球面上のワールド座標（earthMesh回転前）を記録するだけ */
+    cityMarkers.push({ localPos: llaToVec3(lat, lon, 2.0), lat, lon });
+
+    /* HTML label - 都市名のみ */
+    const div = document.createElement('div');
+    div.className = 'city-label';
+    div.innerHTML = `<div class="cname">${name}</div>`;
+    div.style.display = 'none';
+    layer.appendChild(div);
+    cityLabels.push(div);
+  });
+}
+
+/* POVモードで都市ラベルをスクリーン座標に投影 */
+function updateCityLabels() {
+  const inPOV = viewMode === 'pov';
+  document.getElementById('city-layer').style.display = inPOV ? 'block' : 'none';
+  document.getElementById('pov-hud').style.display    = inPOV ? 'block' : 'none';
+
+  if (!inPOV || !satObj) {
+    cityLabels.forEach(d => d.style.display = 'none');
+    return;
+  }
+
+  const W = window.innerWidth, H = window.innerHeight;
+  const satPos = satObj.visible
+    ? satObj.position.clone()
+    : toW(llaToVec3(KSC_LAT, KSC_LON, 550));
+
+  cityMarkers.forEach(({localPos}, i) => {
+    /* earthMesh回転を適用してワールド座標へ */
+    const wp = toW(localPos);
+
+    /* 地球の裏側チェック: 都市サーフェス法線(= normalize(wp))とカメラ方向の内積
+     * カメラ = satPos → lookAt(0,0,0) → ナディル方向 = -normalize(satPos)
+     * 都市がカメラ側を向いているか: dot(cityNormal, towardCamera) > cosHorizon */
+    const cityNormal = wp.clone().normalize();
+    const toCam     = satPos.clone().sub(wp).normalize();
+    const visibility = cityNormal.dot(toCam);
+    /* 地平線: earthR=1, satR=satPos.length() → cosHorizon = 1/satR */
+    const cosHorizon = 1.0 / satPos.length();
+    if (visibility < cosHorizon) {
+      cityLabels[i].style.display = 'none';
+      return;
+    }
+
+    /* スクリーン投影 — POVカメラで計算 */
+    const ndc = wp.clone().project(povCamera);
+    if (ndc.z > 1.0) { cityLabels[i].style.display = 'none'; return; }
+    const sx = ( ndc.x * 0.5 + 0.5) * W;
+    const sy = (-ndc.y * 0.5 + 0.5) * H;
+    if (sx < -50 || sx > W+50 || sy < -20 || sy > H+20) {
+      cityLabels[i].style.display = 'none'; return;
+    }
+    cityLabels[i].style.display = 'block';
+    cityLabels[i].style.left = sx + 'px';
+    cityLabels[i].style.top  = sy + 'px';
+  });
+}
+
+/* ============================================================
+   YOUTUBE OVERLAY
+   ============================================================ */
+let ytOpen = false;
+
+function openYT() {
+  ytOpen = true;
+  const ov = document.getElementById('yt-overlay');
+  ov.style.display = 'flex';
+  ov.style.pointerEvents = 'all';
+}
+function closeYT() {
+  ytOpen = false;
+  const ov = document.getElementById('yt-overlay');
+  ov.style.display = 'none';
+  ov.style.pointerEvents = 'none';
+}
+function updateYTOverlay(elap) {
+  if (!ytOpen) return;
+  const mm = String(Math.floor(Math.abs(elap)/60)).padStart(2,'0');
+  const ss = String(Math.floor(Math.abs(elap)%60)).padStart(2,'0');
+  document.getElementById('yt-countdown').textContent = (elap < 0 ? 'T - ' : 'T + ') + mm + ':' + ss;
+  if (elap > LAUNCH_POST_SEC) closeYT();
+}
+
+/* toW: earth-local座標 → world座標（地球自転補正）グローバル関数 */
+function toW(v0){
+  const R = earthRotation;
+  return new THREE.Vector3(
+     v0.x*Math.cos(R) + v0.z*Math.sin(R),
+     v0.y,
+    -v0.x*Math.sin(R) + v0.z*Math.cos(R)
+  );
+}
+
+let prevSatPos = null; /* 速度方向計算用 */
+
+/* ============================================================
+   MAIN LOOP
+   ============================================================ */
+function loop(ts) {
+  requestAnimationFrame(loop);
+  if (!lastTs) lastTs=ts;
+  const dt=Math.min((ts-lastTs)/1000,.05); lastTs=ts;
+
+  /* Time advance */
+  if (playing) {
+    const el=getLaunchElapsed(t);
+    const rs=(el>=-LAUNCH_PRE_SEC&&el<=LAUNCH_POST_SEC)?dt:dt*SPEED_VALS[spd-1];
+    t=Math.min(t+rs/TOTAL_MS*1000,1.0);
+    earthRotation+=EARTH_ROT_RATE*rs;
+    if(t>=1.0){playing=false;document.getElementById('playbtn').innerHTML='&#9654;';setTimeout(startEndroll,800);}
+  }
+
+  /* Earth rotation */
+  earthMesh.rotation.y = earthRotation;
+
+  /* Sun seasonal declination */
+  const esec=t*TOTAL_MS/1000;
+  const ya=(12/365.25)*2*Math.PI+(esec/(365.25*86400))*2*Math.PI;
+  const decl=Math.sin(23.44*Math.PI/180)*Math.sin(ya);
+  const sl=window._sunLight;
+  sl.position.set(SUN_IX*10, decl*10, SUN_IZ*10);
+
+  /* Shader uniforms */
+  const eu=window._earthUni;
+  eu.sunDir.value.copy(sl.position).normalize();
+  eu.camPos.value.copy(camera.position);
+  atmMat.uniforms.viewVector.value.copy(camera.position);
+  window._rimMat.uniforms.viewVector.value.copy(camera.position);
+  /* POVモード: カメラが大気圏内に入るため大気メッシュを非表示 */
+  const inPOV = viewMode === 'pov';
+  if(window._atmMesh) window._atmMesh.visible = !inPOV;
+  if(window._rimMesh) window._rimMesh.visible = !inPOV;
+
+  /* =====================================================
+     SATELLITE POSITION
+     ===================================================== */
+  const el = getLaunchElapsed(t);
+
+  kscBeacon.visible = el>=-30 && el<0;
+  if(kscBeacon.visible) kscBeacon.material.opacity = Math.floor(ts/500)%2===0 ? .9 : 0;
+
+  if(el>=0 && el<120){
+    launchFlare.position.copy(llaToVec3(KSC_LAT,KSC_LON,Math.min(el*1.5,150)));
+    launchFlare.visible=true;
+    launchFlare.material.opacity=Math.max(0,.9*(1-el/120));
+    launchFlare.material.color.setRGB(1,Math.max(.3,.8-el/120*.5),.1);
+  } else launchFlare.visible=false;
+
+  let pos=null;
+
+  if(el<0){
+    satObj.visible=false;
+  } else if(el<=LAUNCH_POST_SEC){
+    const az=150*Math.PI/180, frac=el/LAUNCH_POST_SEC;
+    const alt=500*Math.sin(frac*Math.PI/2), dist=el*.0701;
+    const lat=KSC_LAT+Math.cos(az)*dist;
+    const lon=KSC_LON+Math.sin(az)*dist/Math.cos(KSC_LAT*Math.PI/180);
+    const wv=toW(llaToVec3(lat,lon,alt));
+    satObj.position.copy(wv); satObj.visible=true;
+    trailPositions.push({v:wv.clone(),t});
+    const tk=t-trailKeepOrbits*94*60/(TOTAL_MS/1000);
+    while(trailPositions.length&&trailPositions[0].t<tk)trailPositions.shift();
+    if(trailPositions.length>TRAIL_MAX)trailPositions.shift();
+    launchTrailPositions.push(wv.clone());
+    if(launchTrailPositions.length>LAUNCH_TRAIL_MAX)launchTrailPositions.shift();
+    pos={lat,lon,alt,speed:7.9*frac};
+  } else if(t<.999){
+    if(!window._ltc){ window._ltc=true; trailPositions=[]; if(trailLine)trailLine.geometry.setDrawRange(0,0); }
+    pos=getSatPos(t);
+    if(pos && pos.alt>0){
+      const wv=toW(llaToVec3(pos.lat,pos.lon,pos.alt));
+      satObj.position.copy(wv); satObj.visible=true;
+      trailPositions.push({v:wv.clone(),t});
+      const tk=t-trailKeepOrbits*94*60/(TOTAL_MS/1000);
+      while(trailPositions.length&&trailPositions[0].t<tk)trailPositions.shift();
+      if(trailPositions.length>TRAIL_MAX)trailPositions.shift();
+    } else {
+      satObj.visible=false;
+    }
+  } else {
+    satObj.visible=false;
+  }
+
+  /* =====================================================
+     CAMERA MODES — メインカメラはPOV時は更新しない
+     ===================================================== */
+  if(viewMode==='pov'){
+    /* POV専用カメラを衛星位置に配置 */
+    let povP;
+    if(satObj.visible){
+      povP = satObj.position.clone();
+    } else {
+      const pd=getSatPos(t);
+      povP = (pd && pd.alt>0)
+        ? toW(llaToVec3(pd.lat,pd.lon,pd.alt))
+        : toW(llaToVec3(KSC_LAT,KSC_LON,550));
+    }
+
+    /* 速度方向（軌道接線方向）を前フレーム差分から計算 */
+    let velDir = null;
+    if(prevSatPos){
+      const dv = povP.clone().sub(prevSatPos);
+      if(dv.lengthSq() > 1e-10) velDir = dv.normalize();
+    }
+    prevSatPos = povP.clone();
+
+    /* ナディル方向（衛星→地球中心） */
+    const nadirDir = povP.clone().normalize().negate();
+
+    /* 前方接線方向（速度方向からナディル成分を除去） */
+    let tangent;
+    if(velDir){
+      tangent = velDir.clone().addScaledVector(nadirDir, -velDir.dot(nadirDir)).normalize();
+    } else {
+      /* 速度不明時: 北向きを接線として使う */
+      const north = new THREE.Vector3(0,1,0);
+      tangent = north.clone().addScaledVector(nadirDir, -north.dot(nadirDir)).normalize();
+      if(tangent.lengthSq() < 0.001) tangent.set(1,0,0);
+    }
+
+    /* 視線方向: ナディルから50°前方（cos50≈0.643, sin50≈0.766） */
+    const lookDir = nadirDir.clone().multiplyScalar(0.643)
+      .addScaledVector(tangent, 0.766).normalize();
+    const lookTarget = povP.clone().addScaledVector(lookDir, 5.0);
+
+    /* カメラ上方向: 接線と視線に垂直（ロール固定） */
+    const right  = new THREE.Vector3().crossVectors(lookDir, tangent).normalize();
+    const upVec  = new THREE.Vector3().crossVectors(right, lookDir).normalize();
+
+    povCamera.position.copy(povP);
+    povCamera.up.copy(upVec.lengthSq() > 0.5 ? upVec : new THREE.Vector3(0,1,0));
+    povCamera.lookAt(lookTarget);
+
+    /* シェーダーuniformをpovCameraの位置で更新 */
+    window._earthUni.camPos.value.copy(povP);
+    atmMat.uniforms.viewVector.value.copy(povP);
+    window._rimMat.uniforms.viewVector.value.copy(povP);
+  } else {
+    prevSatPos = null; /* POV離脱時にリセット */
+    /* メインカメラを更新 */
+    camera.up.set(0,1,0);
+    if(viewMode==='japan'){
+      const jlat=35.7*Math.PI/180, jlon=139.7*Math.PI/180, jel=jlon+earthRotation;
+      camera.position.set(CAM_R_CUR*Math.cos(jlat)*Math.cos(jel),CAM_R_CUR*Math.sin(jlat),-CAM_R_CUR*Math.cos(jlat)*Math.sin(jel));
+      camera.lookAt(0,0,0);
+    } else if(viewMode==='sun'){
+      const sd=sl.position.clone().normalize();
+      camera.position.set(sd.x*3.5,sd.y*3.5,sd.z*3.5);
+      camera.lookAt(0,0,0);
+    } else if(viewMode==='moon'){
+      const ma=(esec/(29.5*86400))*2*Math.PI;
+      camera.position.set(Math.cos(ma)*3.5,.3,Math.sin(ma)*3.5);
+      camera.lookAt(0,0,0);
+    }
+  }
+
+  /* =====================================================
+     TRAIL RENDER
+     ===================================================== */
+
+  if(trailPositions.length>1){
+    const arr=trailLine.geometry.attributes.position.array;
+    trailPositions.forEach((p,i)=>{const v=p.v||p;arr[i*3]=v.x;arr[i*3+1]=v.y;arr[i*3+2]=v.z;});
+    trailLine.geometry.attributes.position.needsUpdate=true;
+    trailLine.geometry.setDrawRange(0,trailPositions.length);
+    trailLine.material.color.setHex(t>=.88?0xff5511:0x00d4ff);
+  }else trailLine.geometry.setDrawRange(0,0);
+
+  /* 打ち上げ専用永続トレイル */
+  if(launchTrailLine && launchTrailPositions.length>1){
+    const arr=launchTrailLine.geometry.attributes.position.array;
+    launchTrailPositions.forEach((v,i)=>{arr[i*3]=v.x;arr[i*3+1]=v.y;arr[i*3+2]=v.z;});
+    launchTrailLine.geometry.attributes.position.needsUpdate=true;
+    launchTrailLine.geometry.setDrawRange(0,launchTrailPositions.length);
+  }
+
+  if(orbitLine) orbitLine.visible = viewMode!=='pov' && t>.004 && t<.92;
+  if(trailLine) trailLine.visible = viewMode!=='pov';
+  if(launchTrailLine) launchTrailLine.visible = viewMode!=='pov';
+
+  updateCountdown(t);
+  updateUI(t,pos);
+  updateCityLabels();
+  /* POVモードはpovCameraでレンダリング、他はメインcamera */
+  renderer.render(scene, viewMode==='pov' ? povCamera : camera);
+}
+
+/* ============================================================
+   DOWNLOAD LOG
+   ============================================================ */
+function dlLog(msg) {
+  const panel = document.getElementById('dl-panel');
+  const log   = document.getElementById('dl-log');
+  panel.style.display = 'block';
+  const line = document.createElement('div');
+  const now  = new Date();
+  const ts   = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
+  line.textContent = `[${ts}] ${msg}`;
+  log.appendChild(line);
+  log.scrollTop = log.scrollHeight;
+}
+
+/* ============================================================
+   DRAGGABLE PANELS
+   長押し(500ms)でドラッグモード → マウス/タッチで移動 → 位置をlocalStorageに保存
+   ============================================================ */
+(function() {
+  const LONG_PRESS_MS = 500;
+  const STORAGE_KEY   = 'magokoro_panel_positions';
+
+  /* 保存済み位置を復元 */
+  function loadPositions() {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); } catch(e) { return {}; }
+  }
+  function savePosition(id, x, y) {
+    const pos = loadPositions();
+    pos[id] = {x, y};
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(pos));
+  }
+
+  function applyPos(el, x, y) {
+    /* 画面外にはみ出さないようにクランプ */
+    const W = window.innerWidth, H = window.innerHeight;
+    const r = el.getBoundingClientRect();
+    x = Math.max(0, Math.min(W - r.width,  x));
+    y = Math.max(0, Math.min(H - r.height, y));
+    el.style.left      = x + 'px';
+    el.style.top       = y + 'px';
+    el.style.right     = 'auto';
+    el.style.bottom    = 'auto';
+    el.style.transform = 'none';
+  }
+
+  /* 初期位置をlocalStorageから復元 */
+  function restoreAll() {
+    const pos = loadPositions();
+    document.querySelectorAll('.draggable[data-panel]').forEach(el => {
+      const id = el.dataset.panel;
+      if (pos[id]) applyPos(el, pos[id].x, pos[id].y);
+    });
+  }
+
+  function initDraggable(el) {
+    let longPressTimer = null;
+    let dragging       = false;
+    let startX=0, startY=0, elX=0, elY=0;
+
+    function getElPos() {
+      const r = el.getBoundingClientRect();
+      return { x: r.left, y: r.top };
+    }
+
+    function startLongPress(cx, cy) {
+      longPressTimer = setTimeout(() => {
+        el.classList.add('drag-active');
+        const ep = getElPos();
+        elX = ep.x; elY = ep.y;
+        startX = cx; startY = cy;
+        dragging = true;
+      }, LONG_PRESS_MS);
+    }
+
+    function cancelLongPress() {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+
+    function onMove(cx, cy) {
+      if (!dragging) return;
+      const nx = elX + (cx - startX);
+      const ny = elY + (cy - startY);
+      applyPos(el, nx, ny);
+    }
+
+    function onEnd() {
+      if (dragging) {
+        const r = el.getBoundingClientRect();
+        savePosition(el.dataset.panel, r.left, r.top);
+      }
+      dragging = false;
+      el.classList.remove('drag-active');
+      cancelLongPress();
+    }
+
+    /* Mouse */
+    el.addEventListener('mousedown', e => {
+      /* スライダー・ボタン操作中はドラッグしない */
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON' || e.target.tagName === 'A') return;
+      startLongPress(e.clientX, e.clientY);
+    });
+    window.addEventListener('mousemove', e => { if(dragging) onMove(e.clientX, e.clientY); });
+    window.addEventListener('mouseup',   () => onEnd());
+
+    /* Touch */
+    el.addEventListener('touchstart', e => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON' || e.target.tagName === 'A') return;
+      if (e.touches.length !== 1) return;
+      startLongPress(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: true });
+    el.addEventListener('touchmove', e => {
+      if (!dragging) { cancelLongPress(); return; }
+      onMove(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: true });
+    el.addEventListener('touchend',    () => onEnd());
+    el.addEventListener('touchcancel', () => onEnd());
+  }
+
+  /* DOMContentLoaded後に初期化 */
+  function init() {
+    document.querySelectorAll('.draggable[data-panel]').forEach(initDraggable);
+    restoreAll();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    /* buildScene後に実行されるためsetTimeoutで遅延 */
+    setTimeout(init, 100);
+  }
+
+  /* リセット機能: ダブルクリック/ダブルタップでlocalStorageをクリア */
+  window.resetPanelPositions = function() {
+    localStorage.removeItem(STORAGE_KEY);
+    location.reload();
+  };
+})();
+
+/* ============================================================
+   I18N — 日本語 / English 切替
+   ============================================================ */
+const I18N = {
+  ja: {
+    lang_btn: 'English / 英語',
+    sat_label: 'MAGOKORO-X · NORAD 60464 · Space NTK',
+    phases: [
+      { n:'打ち上げ',     d:'SpaceX Falcon 9 によりケネディ宇宙センターから打ち上げ。遺灰・折り紙・メッセージ・DNAサンプルを搭載。' },
+      { n:'初期軌道投入', d:'高度約550kmの太陽同期軌道（傾斜角97.46°）に投入成功。軌道周期94分。15.13回/日で地球を周回。' },
+      { n:'安定周回軌道', d:'青い地球を見守りながら、搭乗者の魂が宇宙を旅し続ける。毎周ごとに異なる大陸の姿が広がった。' },
+      { n:'軌道低下',     d:'大気抵抗により軌道高度が徐々に低下。MAGOKORO-X は静かに地球へ近づいていく。' },
+      { n:'大気圏再突入', d:'2026年3月12日、大気圏に突入。搭乗者たちは美しい流れ星となり、夜空に溶けて永遠の星となった。' },
+    ],
+    pbtn: ['打ち上げ\n2022.04.01','初期軌道\n周回開始','安定周回\n運用軌道','軌道低下\n大気摩擦','再突入\n2026.03.12'],
+    flight: [
+      'IGNITION — メインエンジン点火',
+      'LIFTOFF — Falcon 9 リフトオフ',
+      'MAX-Q — 最大動圧通過',
+      'MECO — 第1段エンジン燃焼終了',
+      'STAGE SEP — 第1・第2段分離',
+      'FAIRING SEP — フェアリング分離',
+      'SECO-1 — 第2段エンジン燃焼終了',
+      'BOOSTER LANDING — ドローン船着陸成功',
+    ],
+    telemetry: { date:'DATE/TIME/SECOND', alt:'高度', vel:'速度', orb:'周回数', ll:'緯度 / 経度' },
+    countdown: { terminal:'TERMINAL COUNT', countdown:'COUNTDOWN' },
+    color_title: 'Color Control',
+    sliders: { hue:'色相', bright:'輝度', len:'長さ', earthbright:'明度', ocean:'海', land:'陸' },
+    reset: 'RESET',
+    view_title: 'View Mode',
+    views: ['🌍 地球儀モード','🇯🇵 日本上空固定','☀️ 太陽方向から','🌙 月方向から','🛰 衛星から'],
+    dimmer: 'Dimmer',
+    memorial: 'MAGOKORO-X に乗った魂たちへ',
+    drag: '⠿ 長押しで移動',
+    pov_hud: 'SATELLITE POV · MAGOKORO-X · 衛星進行方向',
+    speed: 'Speed',
+    yt_watch: '▶ YouTubeで実写映像を見る',
+    yt_back:  '3Dシミュレーターに戻る',
+    yt_launch_btn: '▶ 実写映像で見る',
+    countdown_site: 'SLC-40 · CAPE CANAVERAL',
+    dl_title: '地球テクスチャー ダウンロードログ',
+    dl_msg:   'NASAゴダード宇宙センターのサイトから地球テクスチャファイルをダウンロードします',
+    dl_day_start:  '地表テクスチャ (昼) 取得中...',
+    dl_night_start: '夜間光テクスチャ 取得中...',
+    dl_ok:    '✓ 取得完了',
+    dl_fail:  '⚠ ダウンロード失敗',
+    dl_net:   'ネットワーク接続を確認してページをリロードしてください',
+    dl_build: 'シーン構築中...',
+    terminal_count: 'TERMINAL COUNT',
+    countdown_lbl: 'COUNTDOWN',
+  },
+  en: {
+    lang_btn: 'Japanese / 日本語',
+    sat_label: 'MAGOKORO-X · NORAD 60464 · Space NTK',
+    phases: [
+      { n:'Launch',       d:'Launched from Kennedy Space Center by SpaceX Falcon 9. Carrying ashes, origami, messages and DNA samples.' },
+      { n:'Initial Orbit',d:'Successfully inserted into sun-synchronous orbit at ~550km (incl. 97.46°). Orbital period 94min, 15.13 orbits/day.' },
+      { n:'Stable Orbit', d:'Souls of passengers journey through space while watching over the blue Earth. Each orbit reveals new continents.' },
+      { n:'Orbital Decay',d:'Altitude gradually decreasing due to atmospheric drag. MAGOKORO-X quietly approaches Earth.' },
+      { n:'Reentry',      d:'March 12, 2026 — atmospheric entry. Passengers became beautiful shooting stars, dissolving into the night sky forever.' },
+    ],
+    pbtn: ['Launch\n2022.04.01','Initial\nOrbit','Stable\nOrbit','Orbital\nDecay','Reentry\n2026.03.12'],
+    flight: [
+      'IGNITION — Main Engine Start',
+      'LIFTOFF — Falcon 9 Liftoff',
+      'MAX-Q — Maximum Dynamic Pressure',
+      'MECO — Main Engine Cutoff',
+      'STAGE SEP — Stage Separation',
+      'FAIRING SEP — Fairing Separation',
+      'SECO-1 — Second Engine Cutoff',
+      'BOOSTER LANDING — Drone Ship Landing',
+    ],
+    telemetry: { date:'DATE/TIME/SECOND', alt:'Altitude', vel:'Velocity', orb:'Orbits', ll:'Lat / Lon' },
+    countdown: { terminal:'TERMINAL COUNT', countdown:'COUNTDOWN' },
+    color_title: 'Color Control',
+    sliders: { hue:'Hue', bright:'Bright', len:'Length', earthbright:'Bright', ocean:'Ocean', land:'Land' },
+    reset: 'RESET',
+    view_title: 'View Mode',
+    views: ['🌍 Globe Mode','🇯🇵 Japan Fixed','☀️ From Sun','🌙 From Moon','🛰 From Sat'],
+    dimmer: 'Dimmer',
+    memorial: 'For all souls who rode MAGOKORO-X',
+    drag: '⠿ Hold to Move',
+    pov_hud: 'SATELLITE POV · MAGOKORO-X · FORWARD',
+    speed: 'Speed',
+    yt_watch: '▶ Watch Live Launch on YouTube',
+    yt_back:  'Back to 3D Simulator',
+    yt_launch_btn: '▶ Watch Real Footage',
+    countdown_site: 'SLC-40 · CAPE CANAVERAL',
+    dl_title: 'Earth Texture Download Log',
+    dl_msg:   'Downloading Earth texture files from NASA Goddard Space Flight Center',
+    dl_day_start:  'Downloading daytime texture...',
+    dl_night_start:'Downloading night lights texture...',
+    dl_ok:    '✓ Complete',
+    dl_fail:  '⚠ Download Failed',
+    dl_net:   'Check network connection and reload the page',
+    dl_build: 'Building scene...',
+    terminal_count: 'TERMINAL COUNT',
+    countdown_lbl: 'COUNTDOWN',
+  },
+};
+
+let currentLang = 'en';
+
+function toggleLang() {
+  currentLang = currentLang === 'ja' ? 'en' : 'ja';
+  applyLang();
+}
+
+function applyLang() {
+  const L = I18N[currentLang];
+
+  /* lang button */
+  document.getElementById('lang-btn').textContent = L.lang_btn;
+
+  /* sat-id label */
+  const satLabel = document.querySelector('#sat-id .label');
+  if (satLabel) satLabel.textContent = L.sat_label;
+
+  /* phase buttons */
+  ['pb0','pb1','pb2','pb3','pb4'].forEach((id, i) => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = L.pbtn[i].replace('\n','<br>');
+  });
+
+  /* telemetry labels */
+  const lbls = document.querySelectorAll('.trow .lbl');
+  const keys = ['date','alt','vel','orb','ll'];
+  lbls.forEach((el, i) => { if (keys[i]) el.textContent = L.telemetry[keys[i]]; });
+
+  /* color control */
+  const cbt = document.getElementById('color-box-title');
+  if (cbt) cbt.textContent = L.color_title;
+  const vbt = document.getElementById('view-box-title');
+  if (vbt) vbt.textContent = L.view_title;
+
+  /* slider labels */
+  const sliderIds = [
+    ['sl-trail-hue',    'hue'],
+    ['sl-trail-bright', 'bright'],
+    ['sl-trail-len',    'len'],
+    ['sl-bright',       'earthbright'],
+    ['sl-ocean',        'ocean'],
+    ['sl-land',         'land'],
+  ];
+  sliderIds.forEach(([sid, key]) => {
+    const wrap = document.getElementById(sid)?.closest('.cslider');
+    if (wrap) wrap.querySelector('.clbl').textContent = L.sliders[key];
+  });
+
+  /* reset button */
+  const rst = document.getElementById('color-reset');
+  if (rst) rst.textContent = L.reset;
+
+  /* view buttons */
+  ['freebtn','japanbtn','sunbtn','moonbtn','povbtn'].forEach((id, i) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = L.views[i];
+  });
+
+  /* dimmer label */
+  const dlbl = document.getElementById('dimmer-lbl');
+  if (dlbl) dlbl.textContent = L.dimmer;
+
+  /* speed label */
+  const slbl = document.getElementById('speed-lbl');
+  if (slbl) slbl.textContent = L.speed;
+
+  /* memorial */
+  const m2 = document.querySelector('#memorial .m2');
+  if (m2) m2.textContent = L.memorial;
+
+  /* drag handles */
+  document.querySelectorAll('.drag-handle').forEach(el => {
+    el.textContent = L.drag;
+  });
+
+  /* POV HUD */
+  const povHud = document.getElementById('pov-hud');
+  if (povHud) povHud.textContent = L.pov_hud;
+
+  /* countdown site (SLC-40表示は共通なので変更不要) */
+
+  /* YouTube overlay */
+  const ytWatch = document.querySelector('#yt-overlay a');
+  if (ytWatch) ytWatch.textContent = L.yt_watch;
+  const ytBack = document.querySelector('#yt-overlay button');
+  if (ytBack) ytBack.textContent = L.yt_back;
+  const ytLaunchBtn = document.getElementById('yt-launch-btn');
+  if (ytLaunchBtn) ytLaunchBtn.textContent = L.yt_launch_btn;
+
+  /* download log panel title */
+  const dlTitle = document.getElementById('dl-panel-title');
+  if (dlTitle) dlTitle.textContent = L.dl_title;
+
+  /* Speed labels */
+  SPEED_LABELS = currentLang === 'ja' ? SPEED_LABELS_JA : SPEED_LABELS_EN;
+  document.getElementById('speed-val').textContent = SPEED_LABELS[spd-1];
+
+  /* PHASES配列とFLIGHT_EVS配列を差し替えてupdateUIに反映 */
+  for (let i = 0; i < PHASES.length; i++) {
+    PHASES[i].n = L.phases[i].n;
+    PHASES[i].d = L.phases[i].d;
+  }
+  for (let i = 0; i < FLIGHT_EVS.length; i++) {
+    FLIGHT_EVS[i].msg = L.flight[i];
+  }
+}
+
+/* ============================================================
+   DIMMER — UIの文字・コントロール全体の明暗制御
+   ============================================================ */
+function applyDimmer(val) {
+  const opacity = val / 100;
+  document.getElementById('ui').style.opacity = opacity;
+}
+
+/* ============================================================
+   STARTUP: load textures → build scene → start loop
+   ============================================================ */
+(async function main() {
+  const L   = I18N[currentLang];
+  const MSG = L.dl_msg;
+  dlLog('=== texture download start ===');
+
+  setLoadStatus(MSG, L.dl_day_start, 5);
+  const dayTex = await fetchTexGroup(TEX.day, 'Day', 5, 55, renderer);
+  dlLog(dayTex ? '✓ day OK' : '✗ day FAIL');
+
+  setLoadStatus(MSG, L.dl_night_start, 58);
+  const nightTex = await fetchTexGroup(TEX.night, 'Night', 58, 90, renderer);
+  dlLog(nightTex ? '✓ night OK' : '✗ night FAIL');
+
+  if (!dayTex) {
+    dlLog('!!! texture failed');
+    setLoadStatus(L.dl_fail, L.dl_net, 0);
+    clearInterval(spinTimer);
+    spinEl.textContent = '✕';
+    return;
+  }
+
+  dlLog('building scene...');
+  setLoadStatus(MSG, L.dl_build, 95);
+  buildScene(dayTex, nightTex || dayTex);
+  buildCities();
+  setSpd(5);
+  updateColor();
+  updateTrailColor();
+  dlLog('=== texture load complete ===');
+
+  setLoadStatus('✓ Ready', '', 100);
+  await new Promise(r => setTimeout(r, 350));
+
+  clearInterval(spinTimer);
+  const loading = document.getElementById('loading');
+  loading.style.transition = 'opacity .6s';
+  loading.style.opacity    = '0';
+  setTimeout(() => {
+    loading.style.display = 'none';
+    document.getElementById('ui').style.display = 'block';
+    requestAnimationFrame(loop);
+    jump(0);
+  }, 650);
+})();
+</script>
+</body>
+</html>
